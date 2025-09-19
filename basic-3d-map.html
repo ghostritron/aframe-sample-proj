@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Basic 3D Map</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            background: #87CEEB;
+            overflow: hidden;
+        }
+        
+        #container {
+            width: 100vw;
+            height: 100vh;
+        }
+        
+        #instructions {
+            position: fixed;
+            bottom: 20px;
+            left: 20px;
+            color: white;
+            font-size: 18px;
+            z-index: 1000;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+        }
+        
+        #controls {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 16px;
+            z-index: 1000;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+        }
+        
+        #game-ui {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            color: white;
+            font-size: 18px;
+            z-index: 1000;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px;
+            border-radius: 10px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+        }
+        
+        #objectives {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            color: white;
+            font-size: 16px;
+            z-index: 1000;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px;
+            border-radius: 10px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            max-width: 300px;
+        }
+        
+        .objective {
+            margin: 5px 0;
+            padding: 5px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.1);
+        }
+        
+        .objective.completed {
+            background: rgba(0, 255, 0, 0.3);
+            text-decoration: line-through;
+        }
+        
+        .power-up {
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 20px;
+            height: 20px;
+            z-index: 1000;
+            pointer-events: none;
+        }
+        
+        .crosshair-line {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.8);
+            box-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
+        }
+        
+        .crosshair-horizontal {
+            width: 12px;
+            height: 2px;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        
+        .crosshair-vertical {
+            width: 2px;
+            height: 12px;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        
+        .crosshair-dot {
+            position: absolute;
+            width: 2px;
+            height: 2px;
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 50%;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="controls">
+        Click to lock mouse and look around<br>
+        WASD to move<br>
+        ESC to unlock mouse
+    </div>
+    
+    <div id="instructions">
+        🎮 CUBE COLLECTOR GAME 🎮<br>
+        Collect cubes, complete objectives, and explore!
+    </div>
+    
+    <div id="game-ui">
+        <div>Score: <span id="score">0</span></div>
+        <div>Cubes Collected: <span id="cubes-collected">0</span>/13</div>
+        <div>Time: <span id="timer">00:00</span></div>
+        <div>Level: <span id="level">1</span></div>
+    </div>
+    
+    <div id="objectives">
+        <h3>🎯 Objectives</h3>
+        <div class="objective" id="obj1">Collect 5 cubes</div>
+        <div class="objective" id="obj2">Find all red cubes</div>
+        <div class="objective" id="obj3">Visit all hills</div>
+        <div class="objective" id="obj4">Collect 10 cubes</div>
+        <div class="objective" id="obj5">Complete in under 5 minutes</div>
+    </div>
+    
+    <div id="crosshair">
+        <div class="crosshair-line crosshair-horizontal"></div>
+        <div class="crosshair-line crosshair-vertical"></div>
+        <div class="crosshair-dot"></div>
+    </div>
+
+    <div id="container"></div>
+
+    <script>
+        // Enhanced Three.js setup
+        let scene, camera, renderer, controls;
+        let cubes = [];
+        let clock = new THREE.Clock();
+        let raycaster = new THREE.Raycaster();
+        let mouse = new THREE.Vector2();
+        let hoveredObject = null;
+        
+        // Game state
+        let gameState = {
+            score: 0,
+            cubesCollected: 0,
+            totalCubes: 13,
+            level: 1,
+            startTime: Date.now(),
+            visitedHills: new Set(),
+            redCubesCollected: 0,
+            objectives: {
+                collect5: false,
+                findRedCubes: false,
+                visitHills: false,
+                collect10: false,
+                timeChallenge: false
+            }
+        };
+        
+        function init() {
+            // Create scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87CEEB);
+            
+            // Create camera
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 5, 10);
+            
+            // Create enhanced renderer
+            renderer = new THREE.WebGLRenderer({ 
+                antialias: true,
+                powerPreference: "high-performance"
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.2;
+            document.getElementById('container').appendChild(renderer.domElement);
+            
+            // Enhanced lighting setup
+            const ambientLight = new THREE.AmbientLight(0x404040, 0.4);
+            scene.add(ambientLight);
+            
+            // Main sun light
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1.2);
+            directionalLight.position.set(10, 20, 5);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            directionalLight.shadow.camera.near = 0.5;
+            directionalLight.shadow.camera.far = 50;
+            directionalLight.shadow.camera.left = -20;
+            directionalLight.shadow.camera.right = 20;
+            directionalLight.shadow.camera.top = 20;
+            directionalLight.shadow.camera.bottom = -20;
+            scene.add(directionalLight);
+            
+            // Fill light
+            const fillLight = new THREE.DirectionalLight(0x87CEEB, 0.3);
+            fillLight.position.set(-5, 10, -5);
+            scene.add(fillLight);
+            
+            // Rim light
+            const rimLight = new THREE.DirectionalLight(0xFFE4B5, 0.2);
+            rimLight.position.set(0, 5, -10);
+            scene.add(rimLight);
+            
+            // Create enhanced ground with texture - bigger map
+            const groundGeometry = new THREE.PlaneGeometry(40, 40, 64, 64);
+            
+            // Create procedural grass texture
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            
+            // Base grass color
+            ctx.fillStyle = '#7BC8A4';
+            ctx.fillRect(0, 0, 512, 512);
+            
+            // Add grass texture
+            ctx.fillStyle = '#8FBC8F';
+            for (let i = 0; i < 2000; i++) {
+                ctx.fillRect(Math.random() * 512, Math.random() * 512, 1, 1);
+            }
+            
+            // Add darker patches
+            ctx.fillStyle = '#6B8E6B';
+            for (let i = 0; i < 500; i++) {
+                ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+            }
+            
+            const groundTexture = new THREE.CanvasTexture(canvas);
+            groundTexture.wrapS = THREE.RepeatWrapping;
+            groundTexture.wrapT = THREE.RepeatWrapping;
+            groundTexture.repeat.set(8, 8); // More texture repeats for bigger map
+            
+            const groundMaterial = new THREE.MeshLambertMaterial({ 
+                map: groundTexture,
+                color: 0x7BC8A4
+            });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+            
+            // Create enhanced hills with better geometry
+            const hillGeometry1 = new THREE.SphereGeometry(2, 32, 24);
+            const hillGeometry2 = new THREE.SphereGeometry(1.5, 32, 24);
+            const hillGeometry3 = new THREE.SphereGeometry(1, 32, 24);
+            
+            // Create hill texture
+            const hillCanvas = document.createElement('canvas');
+            hillCanvas.width = 256;
+            hillCanvas.height = 256;
+            const hillCtx = hillCanvas.getContext('2d');
+            
+            // Base hill color
+            hillCtx.fillStyle = '#8FBC8F';
+            hillCtx.fillRect(0, 0, 256, 256);
+            
+            // Add texture variation
+            hillCtx.fillStyle = '#7BC8A4';
+            for (let i = 0; i < 1000; i++) {
+                hillCtx.fillRect(Math.random() * 256, Math.random() * 256, 1, 1);
+            }
+            
+            hillCtx.fillStyle = '#9ACD32';
+            for (let i = 0; i < 500; i++) {
+                hillCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+            }
+            
+            const hillTexture = new THREE.CanvasTexture(hillCanvas);
+            const hillMaterial = new THREE.MeshLambertMaterial({ 
+                map: hillTexture,
+                color: 0x8FBC8F
+            });
+            
+            // Original hills
+            const hill1 = new THREE.Mesh(hillGeometry1, hillMaterial);
+            hill1.position.set(-5, 2, 5);
+            hill1.castShadow = true;
+            hill1.receiveShadow = true;
+            scene.add(hill1);
+            
+            const hill2 = new THREE.Mesh(hillGeometry2, hillMaterial);
+            hill2.position.set(5, 1.5, -5);
+            hill2.castShadow = true;
+            hill2.receiveShadow = true;
+            scene.add(hill2);
+            
+            const hill3 = new THREE.Mesh(hillGeometry3, hillMaterial);
+            hill3.position.set(0, 1, 8);
+            hill3.castShadow = true;
+            hill3.receiveShadow = true;
+            scene.add(hill3);
+            
+            // Additional hills for bigger map
+            const hill4 = new THREE.Mesh(hillGeometry2, hillMaterial);
+            hill4.position.set(-15, 2.5, -10);
+            hill4.castShadow = true;
+            hill4.receiveShadow = true;
+            scene.add(hill4);
+            
+            const hill5 = new THREE.Mesh(hillGeometry1, hillMaterial);
+            hill5.position.set(15, 3, 10);
+            hill5.castShadow = true;
+            hill5.receiveShadow = true;
+            scene.add(hill5);
+            
+            const hill6 = new THREE.Mesh(hillGeometry3, hillMaterial);
+            hill6.position.set(-10, 1.5, 15);
+            hill6.castShadow = true;
+            hill6.receiveShadow = true;
+            scene.add(hill6);
+            
+            const hill7 = new THREE.Mesh(hillGeometry2, hillMaterial);
+            hill7.position.set(10, 2, -15);
+            hill7.castShadow = true;
+            hill7.receiveShadow = true;
+            scene.add(hill7);
+            
+            // Create enhanced trees
+            const trunkGeometry = new THREE.CylinderGeometry(0.2, 0.25, 2, 12);
+            const leavesGeometry = new THREE.SphereGeometry(0.8, 16, 12);
+            
+            // Create bark texture
+            const barkCanvas = document.createElement('canvas');
+            barkCanvas.width = 128;
+            barkCanvas.height = 128;
+            const barkCtx = barkCanvas.getContext('2d');
+            
+            barkCtx.fillStyle = '#8B4513';
+            barkCtx.fillRect(0, 0, 128, 128);
+            
+            // Add bark texture
+            barkCtx.fillStyle = '#A0522D';
+            for (let i = 0; i < 500; i++) {
+                barkCtx.fillRect(Math.random() * 128, Math.random() * 128, 1, 1);
+            }
+            
+            barkCtx.fillStyle = '#654321';
+            for (let i = 0; i < 200; i++) {
+                barkCtx.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+            }
+            
+            const barkTexture = new THREE.CanvasTexture(barkCanvas);
+            const trunkMaterial = new THREE.MeshLambertMaterial({ 
+                map: barkTexture,
+                color: 0x8B4513
+            });
+            
+            // Create leaves texture
+            const leavesCanvas = document.createElement('canvas');
+            leavesCanvas.width = 128;
+            leavesCanvas.height = 128;
+            const leavesCtx = leavesCanvas.getContext('2d');
+            
+            leavesCtx.fillStyle = '#228B22';
+            leavesCtx.fillRect(0, 0, 128, 128);
+            
+            // Add leaf texture
+            leavesCtx.fillStyle = '#32CD32';
+            for (let i = 0; i < 800; i++) {
+                leavesCtx.fillRect(Math.random() * 128, Math.random() * 128, 1, 1);
+            }
+            
+            leavesCtx.fillStyle = '#006400';
+            for (let i = 0; i < 300; i++) {
+                leavesCtx.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+            }
+            
+            const leavesTexture = new THREE.CanvasTexture(leavesCanvas);
+            const leavesMaterial = new THREE.MeshLambertMaterial({ 
+                map: leavesTexture,
+                color: 0x228B22
+            });
+            
+            // Tree 1
+            const trunk1 = new THREE.Mesh(trunkGeometry, trunkMaterial);
+            trunk1.position.set(-3, 1, 3);
+            trunk1.castShadow = true;
+            scene.add(trunk1);
+            
+            const leaves1 = new THREE.Mesh(leavesGeometry, leavesMaterial);
+            leaves1.position.set(-3, 2.5, 3);
+            leaves1.castShadow = true;
+            scene.add(leaves1);
+            
+            // Tree 2
+            const trunk2 = new THREE.Mesh(trunkGeometry, trunkMaterial);
+            trunk2.position.set(3, 1, -3);
+            trunk2.castShadow = true;
+            scene.add(trunk2);
+            
+            const leaves2 = new THREE.Mesh(leavesGeometry, leavesMaterial);
+            leaves2.position.set(3, 2.5, -3);
+            leaves2.castShadow = true;
+            scene.add(leaves2);
+            
+            // Additional trees for bigger map
+            const trunk3 = new THREE.Mesh(trunkGeometry, trunkMaterial);
+            trunk3.position.set(-12, 1, 8);
+            trunk3.castShadow = true;
+            scene.add(trunk3);
+            
+            const leaves3 = new THREE.Mesh(leavesGeometry, leavesMaterial);
+            leaves3.position.set(-12, 2.5, 8);
+            leaves3.castShadow = true;
+            scene.add(leaves3);
+            
+            const trunk4 = new THREE.Mesh(trunkGeometry, trunkMaterial);
+            trunk4.position.set(12, 1, -8);
+            trunk4.castShadow = true;
+            scene.add(trunk4);
+            
+            const leaves4 = new THREE.Mesh(leavesGeometry, leavesMaterial);
+            leaves4.position.set(12, 2.5, -8);
+            leaves4.castShadow = true;
+            scene.add(leaves4);
+            
+            const trunk5 = new THREE.Mesh(trunkGeometry, trunkMaterial);
+            trunk5.position.set(-8, 1, -12);
+            trunk5.castShadow = true;
+            scene.add(trunk5);
+            
+            const leaves5 = new THREE.Mesh(leavesGeometry, leavesMaterial);
+            leaves5.position.set(-8, 2.5, -12);
+            leaves5.castShadow = true;
+            scene.add(leaves5);
+            
+            const trunk6 = new THREE.Mesh(trunkGeometry, trunkMaterial);
+            trunk6.position.set(8, 1, 12);
+            trunk6.castShadow = true;
+            scene.add(trunk6);
+            
+            const leaves6 = new THREE.Mesh(leavesGeometry, leavesMaterial);
+            leaves6.position.set(8, 2.5, 12);
+            leaves6.castShadow = true;
+            scene.add(leaves6);
+            
+            // Create enhanced rocks
+            const rockGeometry1 = new THREE.BoxGeometry(1, 1, 1, 4, 4, 4);
+            const rockGeometry2 = new THREE.BoxGeometry(0.8, 0.6, 0.8, 4, 4, 4);
+            
+            // Create rock texture
+            const rockCanvas = document.createElement('canvas');
+            rockCanvas.width = 128;
+            rockCanvas.height = 128;
+            const rockCtx = rockCanvas.getContext('2d');
+            
+            rockCtx.fillStyle = '#696969';
+            rockCtx.fillRect(0, 0, 128, 128);
+            
+            // Add rock texture
+            rockCtx.fillStyle = '#808080';
+            for (let i = 0; i < 600; i++) {
+                rockCtx.fillRect(Math.random() * 128, Math.random() * 128, 1, 1);
+            }
+            
+            rockCtx.fillStyle = '#2F4F4F';
+            for (let i = 0; i < 200; i++) {
+                rockCtx.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+            }
+            
+            const rockTexture = new THREE.CanvasTexture(rockCanvas);
+            const rockMaterial = new THREE.MeshLambertMaterial({ 
+                map: rockTexture,
+                color: 0x696969
+            });
+            
+            const rock1 = new THREE.Mesh(rockGeometry1, rockMaterial);
+            rock1.position.set(-2, 0.5, -2);
+            rock1.castShadow = true;
+            rock1.receiveShadow = true;
+            scene.add(rock1);
+            
+            const rock2 = new THREE.Mesh(rockGeometry2, rockMaterial);
+            rock2.position.set(2, 0.3, 2);
+            rock2.castShadow = true;
+            rock2.receiveShadow = true;
+            scene.add(rock2);
+            
+            // Additional rocks for bigger map
+            const rock3 = new THREE.Mesh(rockGeometry1, rockMaterial);
+            rock3.position.set(-18, 0.5, 5);
+            rock3.castShadow = true;
+            rock3.receiveShadow = true;
+            scene.add(rock3);
+            
+            const rock4 = new THREE.Mesh(rockGeometry2, rockMaterial);
+            rock4.position.set(18, 0.3, -5);
+            rock4.castShadow = true;
+            rock4.receiveShadow = true;
+            scene.add(rock4);
+            
+            const rock5 = new THREE.Mesh(rockGeometry1, rockMaterial);
+            rock5.position.set(5, 0.4, 18);
+            rock5.castShadow = true;
+            rock5.receiveShadow = true;
+            scene.add(rock5);
+            
+            const rock6 = new THREE.Mesh(rockGeometry2, rockMaterial);
+            rock6.position.set(-5, 0.2, -18);
+            rock6.castShadow = true;
+            rock6.receiveShadow = true;
+            scene.add(rock6);
+            
+            // Create enhanced target zone
+            const targetGeometry = new THREE.CylinderGeometry(2, 2, 0.2, 16);
+            
+            // Create golden texture
+            const targetCanvas = document.createElement('canvas');
+            targetCanvas.width = 128;
+            targetCanvas.height = 128;
+            const targetCtx = targetCanvas.getContext('2d');
+            
+            // Create radial gradient
+            const gradient = targetCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+            gradient.addColorStop(0, '#FFD700');
+            gradient.addColorStop(0.5, '#FFA500');
+            gradient.addColorStop(1, '#FF8C00');
+            
+            targetCtx.fillStyle = gradient;
+            targetCtx.fillRect(0, 0, 128, 128);
+            
+            const targetTexture = new THREE.CanvasTexture(targetCanvas);
+            const targetMaterial = new THREE.MeshLambertMaterial({ 
+                map: targetTexture,
+                color: 0xFFD700, 
+                transparent: true, 
+                opacity: 0.8
+            });
+            const target = new THREE.Mesh(targetGeometry, targetMaterial);
+            target.position.set(0, 0.1, 0);
+            scene.add(target);
+            
+            // Create power-ups
+            const powerUpGeometry = new THREE.SphereGeometry(0.3, 16, 12);
+            const powerUpMaterials = [
+                new THREE.MeshLambertMaterial({ color: 0xFF00FF }), // Speed boost
+                new THREE.MeshLambertMaterial({ color: 0x00FF00 }), // Score multiplier
+                new THREE.MeshLambertMaterial({ color: 0xFFFF00 }), // Time bonus
+                new THREE.MeshLambertMaterial({ color: 0x00FFFF })  // Magnet
+            ];
+            
+            const powerUpPositions = [
+                [-10, 1, 0],
+                [10, 1, 0],
+                [0, 1, -10],
+                [0, 1, 10]
+            ];
+            
+            powerUpPositions.forEach((pos, index) => {
+                const powerUp = new THREE.Mesh(powerUpGeometry, powerUpMaterials[index]);
+                powerUp.position.set(pos[0], pos[1], pos[2]);
+                powerUp.castShadow = true;
+                powerUp.userData = { 
+                    type: 'powerup', 
+                    powerType: ['speed', 'multiplier', 'time', 'magnet'][index],
+                    originalY: pos[1]
+                };
+                scene.add(powerUp);
+            });
+            
+            // Create enhanced cubes with metallic materials
+            const cubeGeometry = new THREE.BoxGeometry(0.8, 0.8, 0.8, 4, 4, 4);
+            const cubeMaterials = [
+                new THREE.MeshLambertMaterial({ 
+                    color: 0xFF6B6B,
+                    shininess: 100
+                }),
+                new THREE.MeshLambertMaterial({ 
+                    color: 0x4ECDC4,
+                    shininess: 100
+                }),
+                new THREE.MeshLambertMaterial({ 
+                    color: 0x45B7D1,
+                    shininess: 100
+                }),
+                new THREE.MeshLambertMaterial({ 
+                    color: 0x96CEB4,
+                    shininess: 100
+                }),
+                new THREE.MeshLambertMaterial({ 
+                    color: 0xFFEAA7,
+                    shininess: 100
+                })
+            ];
+            
+            const cubePositions = [
+                [-4, 1.5, 4],
+                [4, 1.2, -4],
+                [0, 1.2, 6],
+                [-6, 1.2, -2],
+                [6, 1.2, 2],
+                // Additional cubes for bigger map
+                [-12, 1.5, 8],
+                [12, 1.2, -8],
+                [-8, 1.2, -12],
+                [8, 1.2, 12],
+                [-15, 1.5, -5],
+                [15, 1.2, 5],
+                [-5, 1.2, 15],
+                [5, 1.2, -15]
+            ];
+            
+            cubePositions.forEach((pos, index) => {
+                // Cycle through materials for additional cubes
+                const materialIndex = index % cubeMaterials.length;
+                const cube = new THREE.Mesh(cubeGeometry, cubeMaterials[materialIndex]);
+                cube.position.set(pos[0], pos[1], pos[2]);
+                cube.castShadow = true;
+                cube.receiveShadow = true;
+                cube.userData = { 
+                    type: 'cube', 
+                    color: cubeMaterials[materialIndex].color.getHexString(),
+                    originalY: pos[1]
+                };
+                scene.add(cube);
+                cubes.push(cube);
+            });
+            
+            // Fixed camera controls with mouse lock
+            let mouseX = 0, mouseY = 0;
+            let isMouseLocked = false;
+            
+            // Camera movement variables
+            let cameraSpeed = 0.1;
+            let lookSpeed = 0.002;
+            
+            // Request mouse lock on click
+            document.addEventListener('click', () => {
+                if (!isMouseLocked) {
+                    document.body.requestPointerLock();
+                }
+            });
+            
+            // Handle mouse lock events
+            document.addEventListener('pointerlockchange', () => {
+                isMouseLocked = document.pointerLockElement === document.body;
+                if (isMouseLocked) {
+                    document.body.style.cursor = 'none';
+                } else {
+                    document.body.style.cursor = 'grab';
+                }
+            });
+            
+            // Handle mouse movement when locked
+            document.addEventListener('mousemove', (e) => {
+                if (isMouseLocked) {
+                    mouseX -= e.movementX * lookSpeed;
+                    mouseY -= e.movementY * lookSpeed;
+                    
+                    // Clamp vertical rotation
+                    mouseY = Math.max(-Math.PI/2, Math.min(Math.PI/2, mouseY));
+                }
+            });
+            
+            // Handle clicks when mouse is locked
+            document.addEventListener('click', (e) => {
+                if (isMouseLocked && hoveredObject) {
+                    handleObjectClick(hoveredObject);
+                }
+            });
+            
+            // Keyboard controls
+            const keys = {};
+            document.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+            });
+            
+            document.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+            
+            // Set initial cursor
+            document.body.style.cursor = 'grab';
+            
+            // Add escape key to unlock mouse
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && isMouseLocked) {
+                    document.exitPointerLock();
+                }
+            });
+            
+            // Start game timer
+            setInterval(updateGameTimer, 1000);
+            
+            // Initialize UI
+            updateUI();
+            
+            // Animation loop
+            function animate() {
+                requestAnimationFrame(animate);
+                
+                // Fixed WASD movement with proper camera orientation
+                const forward = new THREE.Vector3(0, 0, -1);
+                const right = new THREE.Vector3(1, 0, 0);
+                
+                // Apply camera rotation to movement vectors
+                forward.applyEuler(new THREE.Euler(mouseY, mouseX, 0, 'YXZ'));
+                right.applyEuler(new THREE.Euler(0, mouseX, 0, 'YXZ'));
+                
+                // Normalize and apply movement
+                forward.normalize();
+                right.normalize();
+                
+                if (keys['KeyW']) {
+                    camera.position.add(forward.multiplyScalar(cameraSpeed));
+                }
+                if (keys['KeyS']) {
+                    camera.position.add(forward.multiplyScalar(-cameraSpeed));
+                }
+                if (keys['KeyA']) {
+                    camera.position.add(right.multiplyScalar(-cameraSpeed));
+                }
+                if (keys['KeyD']) {
+                    camera.position.add(right.multiplyScalar(cameraSpeed));
+                }
+                
+                // Apply camera rotation
+                camera.rotation.order = 'YXZ';
+                camera.rotation.y = mouseX;
+                camera.rotation.x = mouseY;
+                
+                // Enhanced cube animation
+                const time = clock.getElapsedTime();
+                cubes.forEach((cube, index) => {
+                    cube.rotation.y += 0.01;
+                    cube.rotation.x += 0.005;
+                    cube.position.y = cube.userData.originalY + Math.sin(time * 2 + index) * 0.15;
+                    
+                    // Add subtle scale animation
+                    const scale = 1 + Math.sin(time * 3 + index) * 0.05;
+                    cube.scale.setScalar(scale);
+                });
+                
+                // Animate power-ups
+                scene.children.forEach(obj => {
+                    if (obj.userData && obj.userData.type === 'powerup') {
+                        obj.rotation.y += 0.02;
+                        obj.position.y = obj.userData.originalY + Math.sin(time * 3) * 0.2;
+                    }
+                });
+                
+                // Check for hill visits
+                checkHillVisits();
+                
+                // Crosshair interaction - raycast from camera center
+                raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+                const intersects = raycaster.intersectObjects(scene.children, true);
+                
+                // Reset previous hover
+                if (hoveredObject) {
+                    hoveredObject.material.emissive.setHex(0x000000);
+                    hoveredObject = null;
+                }
+                
+                // Update crosshair color and hover effects
+                const crosshair = document.getElementById('crosshair');
+                if (intersects.length > 0) {
+                    const object = intersects[0].object;
+                    if (object.userData && (object.userData.type === 'cube' || object.userData.type === 'powerup')) {
+                        hoveredObject = object;
+                        object.material.emissive.setHex(0x333333);
+                        crosshair.style.filter = 'brightness(1.5)';
+                    } else {
+                        crosshair.style.filter = 'brightness(1.2)';
+                    }
+                } else {
+                    crosshair.style.filter = 'brightness(1)';
+                }
+                
+                renderer.render(scene, camera);
+            }
+            
+            // Store original Y positions
+            cubes.forEach(cube => {
+                cube.userData.originalY = cube.position.y;
+            });
+            
+            animate();
+            
+            // Handle window resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+            
+            console.log('3D Map loaded successfully!');
+        }
+        
+        // Game functions
+        function handleObjectClick(object) {
+            if (object.userData.type === 'cube') {
+                collectCube(object);
+            } else if (object.userData.type === 'powerup') {
+                collectPowerUp(object);
+            }
+        }
+        
+        function collectCube(cube) {
+            // Add score
+            gameState.score += 10;
+            gameState.cubesCollected++;
+            
+            // Check if it's a red cube
+            if (cube.material.color.getHexString() === 'ff6b6b') {
+                gameState.redCubesCollected++;
+            }
+            
+            // Create collection effect
+            const effect = new THREE.SphereGeometry(0.5);
+            const effectMesh = new THREE.Mesh(effect, new THREE.MeshLambertMaterial({ color: 0xFFD700 }));
+            effectMesh.position.copy(cube.position);
+            effectMesh.position.y += 1;
+            scene.add(effectMesh);
+            
+            // Animate effect
+            const startTime = Date.now();
+            const animateEffect = () => {
+                const elapsed = Date.now() - startTime;
+                if (elapsed < 500) {
+                    const scale = 1 + (elapsed / 500) * 2;
+                    effectMesh.scale.setScalar(scale);
+                    effectMesh.material.opacity = 1 - (elapsed / 500);
+                    requestAnimationFrame(animateEffect);
+                } else {
+                    scene.remove(effectMesh);
+                }
+            };
+            animateEffect();
+            
+            // Remove cube
+            scene.remove(cube);
+            cubes.splice(cubes.indexOf(cube), 1);
+            
+            // Update objectives
+            checkObjectives();
+            updateUI();
+            
+            // Check for level up
+            if (gameState.cubesCollected >= gameState.totalCubes) {
+                showVictory();
+            }
+        }
+        
+        function collectPowerUp(powerUp) {
+            const powerType = powerUp.userData.powerType;
+            
+            switch (powerType) {
+                case 'speed':
+                    gameState.score += 50;
+                    showMessage('Speed Boost!', 0x00FF00);
+                    break;
+                case 'multiplier':
+                    gameState.score += 100;
+                    showMessage('Score Multiplier!', 0xFFFF00);
+                    break;
+                case 'time':
+                    gameState.score += 75;
+                    showMessage('Time Bonus!', 0x00FFFF);
+                    break;
+                case 'magnet':
+                    gameState.score += 25;
+                    showMessage('Magnet Power!', 0xFF00FF);
+                    break;
+            }
+            
+            // Remove power-up
+            scene.remove(powerUp);
+            updateUI();
+        }
+        
+        function checkHillVisits() {
+            const cameraPos = camera.position;
+            scene.children.forEach(obj => {
+                if (obj.userData && obj.userData.type === 'hill') {
+                    const distance = cameraPos.distanceTo(obj.position);
+                    if (distance < 3) {
+                        gameState.visitedHills.add(obj.id);
+                    }
+                }
+            });
+        }
+        
+        function checkObjectives() {
+            // Collect 5 cubes
+            if (gameState.cubesCollected >= 5 && !gameState.objectives.collect5) {
+                gameState.objectives.collect5 = true;
+                document.getElementById('obj1').classList.add('completed');
+                gameState.score += 100;
+            }
+            
+            // Find all red cubes (assuming there are 2 red cubes)
+            if (gameState.redCubesCollected >= 2 && !gameState.objectives.findRedCubes) {
+                gameState.objectives.findRedCubes = true;
+                document.getElementById('obj2').classList.add('completed');
+                gameState.score += 150;
+            }
+            
+            // Visit all hills
+            if (gameState.visitedHills.size >= 7 && !gameState.objectives.visitHills) {
+                gameState.objectives.visitHills = true;
+                document.getElementById('obj3').classList.add('completed');
+                gameState.score += 200;
+            }
+            
+            // Collect 10 cubes
+            if (gameState.cubesCollected >= 10 && !gameState.objectives.collect10) {
+                gameState.objectives.collect10 = true;
+                document.getElementById('obj4').classList.add('completed');
+                gameState.score += 250;
+            }
+            
+            // Time challenge
+            const elapsed = (Date.now() - gameState.startTime) / 1000;
+            if (elapsed < 300 && gameState.cubesCollected >= 10 && !gameState.objectives.timeChallenge) {
+                gameState.objectives.timeChallenge = true;
+                document.getElementById('obj5').classList.add('completed');
+                gameState.score += 500;
+            }
+        }
+        
+        function updateUI() {
+            document.getElementById('score').textContent = gameState.score;
+            document.getElementById('cubes-collected').textContent = gameState.cubesCollected;
+            document.getElementById('level').textContent = gameState.level;
+        }
+        
+        function updateGameTimer() {
+            const elapsed = Math.floor((Date.now() - gameState.startTime) / 1000);
+            const minutes = Math.floor(elapsed / 60);
+            const seconds = elapsed % 60;
+            document.getElementById('timer').textContent = 
+                `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+        }
+        
+        function showMessage(text, color) {
+            const message = document.createElement('div');
+            message.textContent = text;
+            message.style.position = 'fixed';
+            message.style.top = '50%';
+            message.style.left = '50%';
+            message.style.transform = 'translate(-50%, -50%)';
+            message.style.color = `#${color.toString(16)}`;
+            message.style.fontSize = '24px';
+            message.style.fontWeight = 'bold';
+            message.style.textShadow = '2px 2px 4px rgba(0,0,0,0.8)';
+            message.style.zIndex = '2000';
+            document.body.appendChild(message);
+            
+            setTimeout(() => {
+                document.body.removeChild(message);
+            }, 2000);
+        }
+        
+        function showVictory() {
+            const victory = document.createElement('div');
+            victory.innerHTML = `
+                <div style="position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+                           background: rgba(0,0,0,0.8); color: white; padding: 30px; 
+                           border-radius: 15px; text-align: center; z-index: 2000;">
+                    <h1 style="color: #FFD700; margin: 0 0 20px 0;">🎉 VICTORY! 🎉</h1>
+                    <p>Final Score: ${gameState.score}</p>
+                    <p>Time: ${document.getElementById('timer').textContent}</p>
+                    <p>Cubes Collected: ${gameState.cubesCollected}/${gameState.totalCubes}</p>
+                    <button onclick="location.reload()" style="margin-top: 20px; padding: 10px 20px; 
+                           background: #4CAF50; color: white; border: none; border-radius: 5px; 
+                           font-size: 16px; cursor: pointer;">Play Again</button>
+                </div>
+            `;
+            document.body.appendChild(victory);
+        }
+        
+        // Start the application
+        init();
+    </script>
+</body>
+</html>
